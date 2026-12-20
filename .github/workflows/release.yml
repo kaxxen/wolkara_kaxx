@@ -66,7 +66,7 @@ jobs:
 
       - name: Build the StikDebug prototype .ipa
         if: steps.plan.outputs.skip != 'true'
-        run: TOLKARA_SYSTEM_ROOTS=NO tools/package_external_jit_ipa.sh "$STIKDEBUG_IPA"
+        run: TOLKARA_SYSTEM_ROOTS=NO bash tools/package_external_jit_ipa.sh "$STIKDEBUG_IPA"
 
       - name: Write the release notes
         if: steps.plan.outputs.skip != 'true'
