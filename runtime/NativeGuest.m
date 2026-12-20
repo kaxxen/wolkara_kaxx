@@ -129,7 +129,6 @@ static struct {
 } guest;
 // The libraries the application carries, for the life of the guest.
 static GuestLinkSet carried;
-static NativeCodeMemory external_quarantine;
 // Prepared before the launch, while a debugger was there.
 static NativeCodeMemory reserved_arena;
 bool ng_arena_reserved(void) { return reserved_arena.published; }
@@ -244,12 +243,6 @@ static int guest_sigaction(int number,const struct sigaction *action,struct siga
         if(action) guest_signal_actions[number]=*action;
     }
     return result;
-}
-// Nothing to publish: an enabler outside the app prepared this.
-static NCPreparation prepare_externally(void *address, size_t size, void *context) {
-    (void)context;
-    LOG("[native] arena prepared outside this app address=%p size=%zu\n",address,size);
-    return NC_PREPARED;
 }
 static bool publish(void *address, size_t size, void *context) {
     (void)context;
@@ -1721,9 +1714,9 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
         LOG("[native] using the arena reserved earlier: %zu bytes\n",guest.arena.size);
     }
     else if(external) {
-        // An enabler first; otherwise an arena of our own.
+        // External JIT requires the enabler to prepare this process. Never
+        // treat an app-owned RX mapping as helper-prepared memory.
         arena_ready=enabler_arena=da_request_arena(&guest.arena,total,guest.log);
-        if(!arena_ready) arena_ready=nc_create_managed(&guest.arena,total,prepare_externally,NULL,&external_quarantine);
     }
     else
         arena_ready=nc_create(&guest.arena,total,publish,NULL);
@@ -1956,17 +1949,6 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
         // instead of writing through an RW alias. Read like the rest of the
         // initializers, after fixups: a chained record is no address.
         uintptr_t initializer=guest.image.initializer_count?(uintptr_t)gi_placed_initializer(&guest.image,guest.slide,0):0;
-        if (external && guest.image.initializer_count) {
-            if (!inside((void *)initializer,4) || (initializer&3) ||
-                initializer<(uintptr_t)guest.arena.executable ||
-                initializer-(uintptr_t)guest.arena.executable>guest.arena.size-8) {
-                LOG("[native] invalid initializer 0=%p\n",(void *)initializer); goto done;
-            }
-            size_t initializer_offset=(size_t)(initializer-(uintptr_t)guest.arena.executable);
-            if (!da_entry_probe(&guest.arena,initializer_offset,guest.log)) {
-                LOG("[native] guest entry probe failed; guest entry blocked\n"); goto done;
-            }
-        }
         gm_destroy(&guest.image.memory);
         if (guest.image.initializer_count && (!inside((void *)initializer,4) || (initializer&3))) {
             LOG("[native] invalid initializer 0=%p\n",(void *)initializer); goto done;

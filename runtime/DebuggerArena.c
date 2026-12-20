@@ -2,14 +2,9 @@
 #include "HostDiagnostics.h"
 #include <TargetConditionals.h>
 #include <errno.h>
-#include <setjmp.h>
-#include <signal.h>
-#include <string.h>
 #include <stdint.h>
-#include <mach/mach.h>
 #include <sys/mman.h>
 #include <unistd.h>
-#include <libkern/OSCacheControl.h>
 
 // The trap means something only on a device.
 #if defined(__aarch64__) && TARGET_OS_IOS && !TARGET_OS_SIMULATOR
@@ -129,70 +124,4 @@ bool da_entry_allowed(const NativeCodeMemory *memory, FILE *log) {
         return false;
     }
     return true;
-}
-
-static sigjmp_buf da_probe_jump;
-static volatile sig_atomic_t da_probe_fault;
-
-static void da_probe_signal(int number) {
-    da_probe_fault = number;
-    siglongjmp(da_probe_jump, 1);
-}
-
-bool da_entry_probe(const NativeCodeMemory *memory, size_t offset, FILE *log) {
-    if (!memory || !memory->executable || !memory->writable ||
-        !memory->published || offset > memory->size || 8 > memory->size - offset) {
-        if (log) fprintf(log, "[debugger] entry probe rejected: invalid arena or offset\n");
-        return false;
-    }
-    if (!(hd_protection((char *)memory->executable + offset) & VM_PROT_EXECUTE)) {
-        if (log) fprintf(log, "[debugger] entry probe refused: initializer page is not executable\n");
-        return false;
-    }
-
-    uint32_t saved[2];
-    memcpy(saved, (char *)memory->writable + offset, sizeof saved);
-    const uint32_t sample[2] = {0x52800540, 0xd65f03c0}; // mov w0,#42; ret
-    if (!nc_write(memory, offset, sample, sizeof sample)) {
-        if (log) fprintf(log, "[debugger] entry probe rejected: could not stage sample errno=%d\n", errno);
-        return false;
-    }
-
-    struct sigaction bus = {0}, segv = {0}, ill = {0};
-    struct sigaction old_bus = {0}, old_segv = {0}, old_ill = {0};
-    bus.sa_handler = da_probe_signal;
-    segv.sa_handler = da_probe_signal;
-    ill.sa_handler = da_probe_signal;
-    sigemptyset(&bus.sa_mask);
-    sigemptyset(&segv.sa_mask);
-    sigemptyset(&ill.sa_mask);
-    sigaction(SIGBUS, &bus, &old_bus);
-    sigaction(SIGSEGV, &segv, &old_segv);
-    sigaction(SIGILL, &ill, &old_ill);
-
-    da_probe_fault = 0;
-    int value = -1;
-    if (sigsetjmp(da_probe_jump, 1) == 0) {
-        int (*function)(void) = (int (*)(void))((char *)memory->executable + offset);
-        sys_icache_invalidate(function, sizeof sample);
-        value = function();
-    }
-
-    sigaction(SIGBUS, &old_bus, NULL);
-    sigaction(SIGSEGV, &old_segv, NULL);
-    sigaction(SIGILL, &old_ill, NULL);
-    bool restored = nc_write(memory, offset, saved, sizeof saved);
-    bool success = !da_probe_fault && value == 42 && restored;
-    if (log) {
-        if (da_probe_fault) {
-            const char *name = da_probe_fault == SIGBUS ? "BUS" :
-                               da_probe_fault == SIGSEGV ? "SEGV" : "ILL";
-            fprintf(log, "[debugger] entry probe faulted with SIG%s at offset=%zu\n",
-                    name, offset);
-        }
-        else
-            fprintf(log, "[debugger] entry probe returned=%d expected=42 restored=%s\n",
-                    value, restored ? "yes" : "no");
-    }
-    return success;
 }
