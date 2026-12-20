@@ -236,6 +236,14 @@ identifier before running a profile's `install.py` (step 5). This mode has
 not been run on a device yet; report what you find in
 [COMPATIBILITY.md](../COMPATIBILITY.md).
 
+For the StikDebug handoff prototype, the manual IPA workflow also publishes
+`Wolkara-StikDebug-unsigned.ipa`, built from the separate `WolkaraExternalJIT`
+target. This build requests `get-task-allow` but is only ad-hoc signed by the
+workflow; it is not directly installable. Installation requires a
+device-valid development signature that preserves `get-task-allow`, plus
+StikDebug and LocalDevVPN setup described in [EXTERNAL_JIT.md](EXTERNAL_JIT.md).
+The generic `Tolkara-unsigned.ipa` does not perform that StikDebug handoff.
+
 A generic build also works with the other modes where they are available:
 `NATIVE_GUEST_SHIMS=GENERIC tools/install.sh` needs no `GUEST_EXE` (with Local
 signing, set `GUEST_EXE` anyway so its page containers are built). Imports that
