@@ -18,5 +18,9 @@ bool da_adopt_region(NativeCodeMemory *memory, void *region, size_t size, FILE *
 bool da_release_debugger(const NativeCodeMemory *memory, FILE *log);
 // Guest entry: nothing attached, and the arena executes.
 bool da_entry_allowed(const NativeCodeMemory *memory, FILE *log);
+// Execute a disposable sample at a guest code offset before the real
+// initializer. A detached helper can advertise an executable region while the
+// kernel later rejects instruction fetches from a prepared page.
+bool da_entry_probe(const NativeCodeMemory *memory, size_t offset, FILE *log);
 // Test support: answer the attachment question with this instead.
 void da_attachment_probe(bool (*probe)(void));

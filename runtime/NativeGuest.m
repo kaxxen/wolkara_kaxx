@@ -1956,6 +1956,17 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
         // instead of writing through an RW alias. Read like the rest of the
         // initializers, after fixups: a chained record is no address.
         uintptr_t initializer=guest.image.initializer_count?(uintptr_t)gi_placed_initializer(&guest.image,guest.slide,0):0;
+        if (external && guest.image.initializer_count) {
+            if (!inside((void *)initializer,4) || (initializer&3) ||
+                initializer<(uintptr_t)guest.arena.executable ||
+                initializer-(uintptr_t)guest.arena.executable>guest.arena.size-8) {
+                LOG("[native] invalid initializer 0=%p\n",(void *)initializer); goto done;
+            }
+            size_t initializer_offset=(size_t)(initializer-(uintptr_t)guest.arena.executable);
+            if (!da_entry_probe(&guest.arena,initializer_offset,guest.log)) {
+                LOG("[native] guest entry probe failed; guest entry blocked\n"); goto done;
+            }
+        }
         gm_destroy(&guest.image.memory);
         if (guest.image.initializer_count && (!inside((void *)initializer,4) || (initializer&3))) {
             LOG("[native] invalid initializer 0=%p\n",(void *)initializer); goto done;
